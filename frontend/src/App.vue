@@ -18,6 +18,9 @@ const conversations = ref([])
 // AI 知识问答菜单是否展开
 const chatExpanded = ref(true)
 
+// 移动端导航抽屉
+const mobileMenuOpen = ref(false)
+
 // 当前是否处于 AI 问答页面
 const isChatPage = computed(() => route.path === '/chat')
 
@@ -27,6 +30,11 @@ const currentConversationId = computed(() => {
     ? Number(route.query.conversationId)
     : null
 })
+
+// 关闭移动端菜单
+const closeMobileMenu = () => {
+  mobileMenuOpen.value = false
+}
 
 // 获取历史对话
 const loadConversationList = async () => {
@@ -53,7 +61,6 @@ const handleConversationUpdated = () => {
 const cleanupCurrentConversation = async () => {
   const conversationId = currentConversationId.value
 
-  // 没有选中对话，不需要清理
   if (!conversationId) {
     return
   }
@@ -69,8 +76,6 @@ const cleanupCurrentConversation = async () => {
 
     if (deleted) {
       console.log('空对话已自动删除：', conversationId)
-
-      // 刷新历史对话列表
       await loadConversationList()
     }
 
@@ -79,22 +84,20 @@ const cleanupCurrentConversation = async () => {
   }
 }
 
-// 点击 AI 知识问答：展开或收起
+// 点击 AI 知识问答
 const toggleChatMenu = async () => {
   chatExpanded.value = !chatExpanded.value
 
   if (!isChatPage.value) {
-    router.push('/chat')
+    await router.push('/chat')
   }
 }
 
 // 新建对话
 const handleCreateConversation = async () => {
   try {
-    // 先清理当前空对话
     await cleanupCurrentConversation()
 
-    // 创建新对话
     const response = await createConversation()
 
     if (!response.ok) {
@@ -103,18 +106,18 @@ const handleCreateConversation = async () => {
 
     const conversation = await response.json()
 
-    // 刷新历史对话列表
     await loadConversationList()
 
     chatExpanded.value = true
 
-    // 跳转到新对话
-    router.push({
+    await router.push({
       path: '/chat',
       query: {
         conversationId: conversation.id
       }
     })
+
+    closeMobileMenu()
 
   } catch (error) {
     console.error('创建对话失败：', error)
@@ -124,35 +127,36 @@ const handleCreateConversation = async () => {
 
 // 点击历史对话
 const handleSelectConversation = async (id) => {
-  // 点击当前对话，不重复处理
   if (currentConversationId.value === id) {
+    closeMobileMenu()
     return
   }
 
-  // 先清理当前空对话
   await cleanupCurrentConversation()
 
-  // 跳转到目标对话
-  router.push({
+  await router.push({
     path: '/chat',
     query: {
       conversationId: id
     }
   })
+
+  closeMobileMenu()
 }
 
-// 点击文档管理前清理当前空对话
+// 点击文档管理
 const handleDocumentsClick = async () => {
   await cleanupCurrentConversation()
 
-  router.push('/documents')
+  await router.push('/documents')
+
+  closeMobileMenu()
 }
 
 // 页面初始化
 onMounted(async () => {
   await loadConversationList()
 
-  // 监听对话更新事件
   window.addEventListener(
     'conversation-updated',
     handleConversationUpdated
@@ -171,13 +175,48 @@ onUnmounted(() => {
 <template>
   <div class="kf-layout">
 
+    <!-- 移动端顶部导航 -->
+    <header class="mobile-header">
+      <button
+        class="mobile-menu-button"
+        @click="mobileMenuOpen = !mobileMenuOpen"
+        aria-label="打开导航菜单"
+      >
+        ☰
+      </button>
+
+      <span class="mobile-header-title">
+        KnowledgeFlow AI
+      </span>
+
+      <span class="mobile-header-placeholder"></span>
+    </header>
+
+    <!-- 移动端遮罩 -->
+    <div
+      v-if="mobileMenuOpen"
+      class="mobile-mask"
+      @click="closeMobileMenu"
+    ></div>
+
     <!-- 左侧统一导航 -->
-    <aside class="kf-sidebar">
+    <aside
+      class="kf-sidebar"
+      :class="{ 'mobile-open': mobileMenuOpen }"
+    >
 
       <!-- Logo -->
       <div class="kf-logo">
         <div class="logo-icon">K</div>
         <span>KnowledgeFlow AI</span>
+
+        <button
+          class="mobile-close-button"
+          @click="closeMobileMenu"
+          aria-label="关闭导航菜单"
+        >
+          ×
+        </button>
       </div>
 
       <div class="kf-nav-label">
@@ -277,31 +316,55 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
   margin: 0;
+  overflow: hidden;
+}
+
+body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #303133;
+}
+
+button {
+  font-family: inherit;
 }
 
 .kf-layout {
   display: flex;
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #f7f8fa;
+}
+
+/* 移动端顶部导航：默认隐藏 */
+.mobile-header {
+  display: none;
+}
+
+/* 移动端遮罩：默认隐藏 */
+.mobile-mask {
+  display: none;
 }
 
 /* 左侧导航 */
 .kf-sidebar {
   width: 240px;
   min-width: 240px;
-  height: 100vh;
+  height: 100%;
   background: #20232b;
   color: white;
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  overflow-y: auto;
 }
 
 .kf-logo {
@@ -317,12 +380,17 @@ body {
 .logo-icon {
   width: 32px;
   height: 32px;
+  flex-shrink: 0;
   border-radius: 8px;
   background: #409eff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 20px;
+}
+
+.mobile-close-button {
+  display: none;
 }
 
 .kf-nav-label {
@@ -356,7 +424,6 @@ body {
   color: white;
 }
 
-.kf-nav-item.router-link-active,
 .kf-nav-item.active {
   background: #343946;
   color: white;
@@ -410,11 +477,7 @@ body {
   transition: background 0.2s;
 }
 
-.conversation-item:hover {
-  background: #343946;
-  color: white;
-}
-
+.conversation-item:hover,
 .conversation-item.selected {
   background: #343946;
   color: white;
@@ -426,6 +489,7 @@ body {
 
 .conversation-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -449,7 +513,108 @@ body {
 .kf-main {
   flex: 1;
   min-width: 0;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
+}
+
+/* ==============================
+   移动端适配
+   ============================== */
+
+@media screen and (max-width: 768px) {
+
+  .kf-layout {
+    flex-direction: column;
+  }
+
+  /* 顶部导航 */
+  .mobile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 52px;
+    min-height: 52px;
+    padding: 0 14px;
+    background: white;
+    border-bottom: 1px solid #ebeef5;
+    z-index: 20;
+  }
+
+  .mobile-menu-button {
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    font-size: 23px;
+    color: #303133;
+    cursor: pointer;
+  }
+
+  .mobile-header-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .mobile-header-placeholder {
+    width: 36px;
+  }
+
+  /* 侧边栏改为抽屉 */
+  .kf-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 1001;
+
+    width: 280px;
+    min-width: 280px;
+    max-width: 85vw;
+    height: 100dvh;
+
+    padding: 24px 16px;
+
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: none;
+  }
+
+  .kf-sidebar.mobile-open {
+    transform: translateX(0);
+    box-shadow: 4px 0 20px rgba(0, 0, 0, 0.2);
+  }
+
+  /* 遮罩 */
+  .mobile-mask {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  /* 关闭按钮 */
+  .mobile-close-button {
+    display: block;
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    color: #c4c8d0;
+    font-size: 27px;
+    cursor: pointer;
+  }
+
+  .kf-logo {
+    margin-bottom: 35px;
+  }
+
+  /* 主内容占满剩余空间 */
+  .kf-main {
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+  }
 }
 </style>

@@ -21,14 +21,42 @@ const historyLoading = ref(false)
 const messages = ref([])
 const chatContainer = ref(null)
 
+// 是否允许自动滚动
+const autoScrollEnabled = ref(true)
+
+// 判断用户是否已经滚动到底部附近
+const isNearBottom = () => {
+  const container = chatContainer.value
+
+  if (!container) return true
+
+  const distance =
+    container.scrollHeight -
+    container.scrollTop -
+    container.clientHeight
+
+  return distance < 100
+}
+
+// 用户手动滚动时，判断是否需要暂停自动滚动
+const handleScroll = () => {
+  autoScrollEnabled.value = isNearBottom()
+}
+
 // 滚动到底部
-const scrollToBottom = async () => {
+const scrollToBottom = async (force = false) => {
   await nextTick()
 
-  if (chatContainer.value) {
-    chatContainer.value.scrollTop =
-      chatContainer.value.scrollHeight
+  const container = chatContainer.value
+
+  if (!container) return
+
+  // 如果用户主动向上阅读，不再强制拉到底部
+  if (!force && !autoScrollEnabled.value) {
+    return
   }
+
+  container.scrollTop = container.scrollHeight
 }
 
 // 从 URL 获取当前对话 ID
@@ -41,19 +69,19 @@ const getCurrentConversationId = () => {
 watch(
   () => route.query.conversationId,
   async (id) => {
-    // 没有对话 ID，显示空白聊天页面
     if (!id) {
       messages.value = []
       inputMessage.value = ''
+      autoScrollEnabled.value = true
       return
     }
 
-    // 正在发送消息时，不重复加载历史记录
     if (loading.value) return
 
     historyLoading.value = true
     messages.value = []
     inputMessage.value = ''
+    autoScrollEnabled.value = true
 
     try {
       const response = await getConversationMessages(id)
@@ -64,7 +92,6 @@ watch(
 
       const data = await response.json()
 
-      // 防止切换对话时，旧请求覆盖新对话
       if (String(route.query.conversationId) !== String(id)) {
         return
       }
@@ -75,7 +102,7 @@ watch(
         sources: []
       }))
 
-      await scrollToBottom()
+      await scrollToBottom(true)
 
     } catch (error) {
       console.error('加载聊天记录失败：', error)
@@ -140,9 +167,6 @@ const sendMessage = async () => {
   let conversationId = getCurrentConversationId()
 
   try {
-    // 获取当前对话 ID
-    let conversationId = getCurrentConversationId()
-
     // 如果没有当前对话，先创建
     if (!conversationId) {
       const createResponse = await createConversation()
@@ -155,7 +179,6 @@ const sendMessage = async () => {
 
       conversationId = conversation.id
 
-      // 更新 URL
       await router.replace({
         path: '/chat',
         query: {
@@ -163,6 +186,9 @@ const sendMessage = async () => {
         }
       })
     }
+
+    // 新消息开始时，恢复自动滚动
+    autoScrollEnabled.value = true
 
     // 添加用户消息
     messages.value.push({
@@ -181,7 +207,7 @@ const sendMessage = async () => {
 
     messages.value.push(assistantMessage)
 
-    await scrollToBottom()
+    await scrollToBottom(true)
 
     // 请求后端 SSE 接口
     const response = await chatStream(
@@ -190,7 +216,7 @@ const sendMessage = async () => {
     )
 
     if (!response.ok) {
-      throw new Error(`请求失败，HTTP 状态码：${response.status}`)
+      throw new Error(`请求失败：${response.status}`)
     }
 
     if (!response.body) {
@@ -286,15 +312,17 @@ const sendMessage = async () => {
 
   } finally {
     loading.value = false
+
+    // 仅当用户仍处于底部附近时，才自动滚动
     await scrollToBottom()
 
     // 通知左侧导航栏刷新历史对话列表
     if (conversationId) {
-        window.dispatchEvent(
-            new Event('conversation-updated')
-        )
+      window.dispatchEvent(
+        new Event('conversation-updated')
+      )
     }
-}
+  }
 }
 </script>
 
@@ -316,6 +344,7 @@ const sendMessage = async () => {
     <div
       class="chat-container"
       ref="chatContainer"
+      @scroll="handleScroll"
     >
 
       <!-- 欢迎页面 -->

@@ -1,0 +1,62 @@
+services:
+
+  # PostgreSQL + pgvector
+  postgres:
+    image: pgvector/pgvector:pg18-bookworm
+    container_name: knowledgeflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - knowledgeflow_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1g
+
+  # Spring Boot 后端
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: knowledgeflow-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+
+      KNOWLEDGEFLOW_UPLOAD_DIR: /app/uploads/knowledge-documents
+
+      JAVA_TOOL_OPTIONS: "-Xms256m -Xmx1536m"
+    volumes:
+      - ./uploads/knowledge-documents:/app/uploads/knowledge-documents
+    expose:
+      - "8080"
+    mem_limit: 2g
+
+  # Vue 前端 + Nginx
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: knowledgeflow-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8082:80"
+    mem_limit: 256m
+
+volumes:
+  knowledgeflow_pgdata:

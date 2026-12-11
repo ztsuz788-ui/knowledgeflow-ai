@@ -31,3 +31,21 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Docker
+.dockerignore
+
+# Uploaded documents
+uploads/
+
+# Frontend dependencies
+frontend/node_modules/
+frontend/dist/
+
+# KnowledgeFlow uploaded files
+/uploads/
