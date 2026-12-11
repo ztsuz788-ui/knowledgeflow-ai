@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: knowledgeflow-ai
+
+  # PostgreSQL 数据库配置
+  datasource:
+    url: jdbc:postgresql://localhost:5432/knowledgeflow_ai
+    username: zuhaozhang
+    password: ""
+    driver-class-name: org.postgresql.Driver
+
+  # Spring AI 配置
+  ai:
+    openai:
+      # 阿里云百炼 OpenAI 兼容接口
+      base-url: ${DASHSCOPE_BASE_URL}
+      api-key: ${DASHSCOPE_API_KEY}
+
+      # 聊天模型
+      chat:
+        model: qwen3.7-plus
+
+      # Embedding 向量模型
+      embedding:
+        model: text-embedding-v4
+
+    # PgVector 向量数据库配置
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024
+        initialize-schema: true
+        schema-name: public
+        table-name: vector_store
+
+# MyBatis 配置
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+
+# 服务端口
+server:
+  port: 8080
+
+debug: true
