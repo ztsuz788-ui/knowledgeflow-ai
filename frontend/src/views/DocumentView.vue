@@ -6,11 +6,7 @@
                 <p>管理你的知识文档，构建专属 AI 知识库</p>
             </div>
 
-            <el-upload
-                :show-file-list="false"
-                :http-request="handleUpload"
-                accept=".pdf,.txt"
-            >
+            <el-upload :show-file-list="false" :http-request="handleUpload" accept=".pdf,.txt">
                 <el-button type="primary" :loading="uploading">
                     上传文档
                 </el-button>
@@ -26,11 +22,7 @@
             </div>
 
             <el-table :data="documents" v-loading="loading" style="width: 100%">
-                <el-table-column
-                    prop="originalFilename"
-                    label="文件名称"
-                    min-width="220"
-                />
+                <el-table-column prop="originalFilename" label="文件名称" min-width="220" />
 
                 <el-table-column prop="fileType" label="类型" width="100" />
 
@@ -49,40 +41,23 @@
                 </el-table-column>
 
                 <el-table-column label="操作" width="150" align="center">
-    <template #default="{ row }">
-        <div
-            class="action-buttons"
-            :class="{ 'single-action': row.status === 2 }"
-        >
-            <el-button
-                v-if="row.status !== 2"
-                type="primary"
-                link
-                size="small"
-                @click="processDocument(row)"
-                :loading="processingId === row.id"
-            >
-                重新处理
-            </el-button>
+                    <template #default="{ row }">
+                        <div class="action-buttons" :class="{ 'single-action': row.status === 2 }">
+                            <el-button v-if="row.status !== 2" type="primary" link size="small"
+                                @click="processDocument(row)" :loading="processingId === row.id">
+                                重新处理
+                            </el-button>
 
-            <el-button
-                type="danger"
-                link
-                size="small"
-                @click="deleteDocument(row)"
-                :loading="deletingId === row.id"
-            >
-                删除
-            </el-button>
-        </div>
-    </template>
-</el-table-column>
+                            <el-button type="danger" link size="small" @click="deleteDocument(row)"
+                                :loading="deletingId === row.id">
+                                删除
+                            </el-button>
+                        </div>
+                    </template>
+                </el-table-column>
             </el-table>
 
-            <el-empty
-                v-if="!loading && documents.length === 0"
-                description="还没有上传文档"
-            />
+            <el-empty v-if="!loading && documents.length === 0" description="还没有上传文档" />
         </div>
     </div>
 </template>
@@ -157,7 +132,7 @@ async function processDocument(row) {
     processingId.value = row.id
 
     try {
-        const response = await fetch(`/api/documents/${row.id}/process`, {
+        const response = await request(`/api/documents/${row.id}/process`, {
             method: 'POST'
         })
 
