@@ -6,7 +6,11 @@
                 <p>管理你的知识文档，构建专属 AI 知识库</p>
             </div>
 
-            <el-upload :show-file-list="false" :http-request="handleUpload" accept=".pdf,.txt">
+            <el-upload
+                :show-file-list="false"
+                :http-request="handleUpload"
+                accept=".pdf,.txt"
+            >
                 <el-button type="primary" :loading="uploading">
                     上传文档
                 </el-button>
@@ -22,9 +26,17 @@
             </div>
 
             <el-table :data="documents" v-loading="loading" style="width: 100%">
-                <el-table-column prop="originalFilename" label="文件名称" min-width="220" />
+                <el-table-column
+                    prop="originalFilename"
+                    label="文件名称"
+                    min-width="220"
+                />
 
-                <el-table-column prop="fileType" label="类型" width="100" />
+                <el-table-column
+                    prop="fileType"
+                    label="类型"
+                    width="100"
+                />
 
                 <el-table-column label="文件大小" width="120">
                     <template #default="{ row }">
@@ -40,16 +52,34 @@
                     </template>
                 </el-table-column>
 
-                <el-table-column label="操作" width="150" align="center">
+                <el-table-column
+                    label="操作"
+                    width="150"
+                    align="center"
+                >
                     <template #default="{ row }">
-                        <div class="action-buttons" :class="{ 'single-action': row.status === 2 }">
-                            <el-button v-if="row.status !== 2" type="primary" link size="small"
-                                @click="processDocument(row)" :loading="processingId === row.id">
+                        <div
+                            class="action-buttons"
+                            :class="{ 'single-action': row.status === 2 }"
+                        >
+                            <el-button
+                                v-if="row.status !== 2"
+                                type="primary"
+                                link
+                                size="small"
+                                @click="processDocument(row)"
+                                :loading="processingId === row.id"
+                            >
                                 重新处理
                             </el-button>
 
-                            <el-button type="danger" link size="small" @click="deleteDocument(row)"
-                                :loading="deletingId === row.id">
+                            <el-button
+                                type="danger"
+                                link
+                                size="small"
+                                @click="deleteDocument(row)"
+                                :loading="deletingId === row.id"
+                            >
                                 删除
                             </el-button>
                         </div>
@@ -57,7 +87,10 @@
                 </el-table-column>
             </el-table>
 
-            <el-empty v-if="!loading && documents.length === 0" description="还没有上传文档" />
+            <el-empty
+                v-if="!loading && documents.length === 0"
+                description="还没有上传文档"
+            />
         </div>
     </div>
 </template>
@@ -65,10 +98,14 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+
 import {
     getDocumentList,
     uploadDocument
 } from '../api/document'
+
+// 统一请求方法：自动携带 JWT
+import { request } from '../api/request'
 
 const documents = ref([])
 const loading = ref(false)
@@ -88,8 +125,10 @@ async function loadDocuments() {
         }
 
         documents.value = await response.json()
+
     } catch (error) {
         ElMessage.error(error.message || '获取文档列表失败')
+
     } finally {
         loading.value = false
     }
@@ -122,6 +161,7 @@ async function handleUpload(options) {
     } catch (error) {
         ElMessage.error(error.message || '文档上传或处理失败')
         await loadDocuments()
+
     } finally {
         uploading.value = false
     }
@@ -173,12 +213,14 @@ async function deleteDocument(row) {
 
         deletingId.value = row.id
 
-        const response = await fetch(`/api/documents/${row.id}`, {
+        // 使用统一 request，自动携带 JWT
+        const response = await request(`/api/documents/${row.id}`, {
             method: 'DELETE'
         })
 
         if (!response.ok) {
-            throw new Error(await response.text() || '删除失败')
+            const errorText = await response.text()
+            throw new Error(errorText || '删除失败')
         }
 
         ElMessage.success('文档删除成功')
@@ -199,8 +241,15 @@ async function deleteDocument(row) {
 // 文件大小格式化
 function formatSize(size) {
     if (!size) return '0 B'
-    if (size < 1024) return `${size} B`
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(2)} KB`
+
+    if (size < 1024) {
+        return `${size} B`
+    }
+
+    if (size < 1024 * 1024) {
+        return `${(size / 1024).toFixed(2)} KB`
+    }
+
     return `${(size / 1024 / 1024).toFixed(2)} MB`
 }
 
@@ -231,6 +280,7 @@ function statusType(status) {
 // 时间格式化
 function formatDate(date) {
     if (!date) return '-'
+
     return new Date(date).toLocaleString('zh-CN')
 }
 
