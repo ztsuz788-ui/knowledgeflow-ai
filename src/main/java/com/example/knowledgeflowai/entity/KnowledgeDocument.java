@@ -5,17 +5,13 @@ import java.time.LocalDateTime;
 public class KnowledgeDocument {
 
     private Long id;
+    private Long userId;
 
     private String originalFilename;
-
     private String storedFilename;
-
     private String filePath;
-
     private String fileType;
-
     private Long fileSize;
-
     private String extractedText;
 
     /**
@@ -27,9 +23,7 @@ public class KnowledgeDocument {
     private Integer status;
 
     private String errorMessage;
-
     private LocalDateTime createdAt;
-
     private LocalDateTime updatedAt;
 
     public Long getId() {
@@ -38,6 +32,14 @@ public class KnowledgeDocument {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
     }
 
     public String getOriginalFilename() {
@@ -83,9 +85,11 @@ public class KnowledgeDocument {
     public String getExtractedText() {
         return extractedText;
     }
+
     public void setExtractedText(String extractedText) {
         this.extractedText = extractedText;
     }
+
     public Integer getStatus() {
         return status;
     }

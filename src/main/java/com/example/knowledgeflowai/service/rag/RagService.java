@@ -6,9 +6,11 @@ import com.example.knowledgeflowai.mapper.ChatMessageMapper;
 import com.example.knowledgeflowai.mapper.KnowledgeDocumentMapper;
 import com.example.knowledgeflowai.service.agent.KnowledgeBaseTools;
 import com.example.knowledgeflowai.service.vector.VectorStoreService;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
+
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
@@ -42,9 +44,9 @@ public class RagService {
     /**
      * 普通 RAG 问答
      */
-    public String ask(String question) {
+    public String ask(String question, Long userId) {
 
-        RagContext context = prepare(question);
+        RagContext context = prepare(question, userId);
 
         return chatClient.prompt()
                 .user(context.prompt())
@@ -65,12 +67,22 @@ public class RagService {
 
     /**
      * 支持工具调用的 Agent 流式问答
+     *
+     * userId 通过 ToolContext 传递给工具，
+     * 避免异步执行时无法获取 SecurityContext。
      */
-    public Flux<String> streamWithTools(String prompt) {
+    public Flux<String> streamWithTools(
+            String prompt,
+            Long userId) {
+
+        if (userId == null) {
+            throw new IllegalArgumentException("用户ID不能为空");
+        }
 
         return chatClient.prompt()
                 .user(prompt)
                 .tools(knowledgeBaseTools)
+                .toolContext(Map.of("userId", userId))
                 .stream()
                 .content();
     }
@@ -78,15 +90,21 @@ public class RagService {
     /**
      * 普通 RAG 检索
      */
-    public RagContext prepare(String question) {
+    public RagContext prepare(
+            String question,
+            Long userId) {
 
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
         }
 
-        // 1. 向量检索
+        if (userId == null) {
+            throw new IllegalArgumentException("用户ID不能为空");
+        }
+
+        // 1. 只检索当前用户自己的向量
         List<Document> documents =
-                vectorStoreService.search(question);
+                vectorStoreService.search(question, userId);
 
         // 2. 提取知识库文本
         String context = "";
@@ -101,6 +119,7 @@ public class RagService {
         List<KnowledgeSource> sources = new ArrayList<>();
 
         if (documents != null) {
+
             for (Document document : documents) {
 
                 Map<String, Object> metadata =
@@ -115,8 +134,9 @@ public class RagService {
                     continue;
                 }
 
+                // 查询来源时再次验证用户归属
                 KnowledgeDocument knowledgeDocument =
-                        documentMapper.findById(documentId);
+                        documentMapper.findById(documentId, userId);
 
                 if (knowledgeDocument == null) {
                     continue;
@@ -142,15 +162,23 @@ public class RagService {
      */
     public RagContext prepareWithHistory(
             Long conversationId,
-            String question) {
+            String question,
+            Long userId) {
 
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("问题不能为空");
         }
 
-        // 1. 查询历史消息
+        if (conversationId == null || userId == null) {
+            throw new IllegalArgumentException("对话ID和用户ID不能为空");
+        }
+
+        // 1. 只读取当前用户自己的对话历史
         List<ChatMessage> messages =
-                messageMapper.findByConversationId(conversationId);
+                messageMapper.findByConversationId(
+                        conversationId,
+                        userId
+                );
 
         // 2. 保留最近 10 条历史消息
         int startIndex = Math.max(0, messages.size() - 10);
@@ -179,9 +207,9 @@ public class RagService {
                 question
         );
 
-        // 5. 使用改写后的问题执行向量检索
+        // 5. 只检索当前用户自己的向量
         List<Document> documents =
-                vectorStoreService.search(searchQuestion);
+                vectorStoreService.search(searchQuestion, userId);
 
         // 6. 提取知识库文本
         String context = "";
@@ -196,6 +224,7 @@ public class RagService {
         List<KnowledgeSource> sources = new ArrayList<>();
 
         if (documents != null) {
+
             for (Document document : documents) {
 
                 Map<String, Object> metadata =
@@ -210,8 +239,9 @@ public class RagService {
                     continue;
                 }
 
+                // 再次验证文档归属
                 KnowledgeDocument knowledgeDocument =
-                        documentMapper.findById(documentId);
+                        documentMapper.findById(documentId, userId);
 
                 if (knowledgeDocument == null) {
                     continue;
@@ -226,12 +256,11 @@ public class RagService {
             }
         }
 
-        // 8. 构建包含历史记录的最终 Prompt
+        // 8. 构建最终 Prompt
         String prompt;
 
         if (context == null || context.isBlank()) {
 
-            // 没有相关知识库内容，使用普通 AI 对话模式
             prompt = """
                     你是一个智能 AI 助手。
 
@@ -257,7 +286,6 @@ public class RagService {
 
         } else {
 
-            // 检索到了相关知识库内容，使用 RAG 模式
             prompt = """
                     你是一个智能个人知识库助手。
 
@@ -293,7 +321,6 @@ public class RagService {
             String history,
             String question) {
 
-        // 没有历史消息时，无需改写
         if (history == null || history.isBlank()) {
             return question;
         }
@@ -336,7 +363,6 @@ public class RagService {
      */
     private String buildPrompt(String context, String question) {
 
-        // 知识库没有检索到相关内容
         if (context == null || context.isBlank()) {
 
             return """
@@ -358,7 +384,6 @@ public class RagService {
                     """.formatted(question);
         }
 
-        // 知识库检索到了相关内容
         return """
                 你是一个智能个人知识库助手，负责帮助用户检索、理解、
                 整理和分析知识库中的信息。

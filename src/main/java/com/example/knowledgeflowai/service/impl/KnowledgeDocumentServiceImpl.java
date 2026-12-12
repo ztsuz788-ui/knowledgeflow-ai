@@ -54,7 +54,11 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
      * 上传文档
      */
     @Override
-    public KnowledgeDocument upload(MultipartFile file) {
+    public KnowledgeDocument upload(MultipartFile file, Long userId) {
+
+        if (userId == null) {
+            throw new IllegalArgumentException("用户身份不能为空");
+        }
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("上传文件不能为空");
@@ -88,11 +92,11 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
 
         try {
             Files.createDirectories(uploadPath);
-
             Files.copy(file.getInputStream(), targetPath);
 
             KnowledgeDocument document = new KnowledgeDocument();
 
+            document.setUserId(userId);
             document.setOriginalFilename(originalFilename);
             document.setStoredFilename(storedFilename);
             document.setFilePath(targetPath.toString());
@@ -118,16 +122,16 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
      * 解析文档
      */
     @Override
-    public KnowledgeDocument parse(Long id) {
+    public KnowledgeDocument parse(Long id, Long userId) {
 
-        KnowledgeDocument document = documentMapper.findById(id);
+        KnowledgeDocument document = documentMapper.findById(id, userId);
 
         if (document == null) {
-            throw new IllegalArgumentException("文档不存在，ID：" + id);
+            throw new IllegalArgumentException("文档不存在或无权访问");
         }
 
         try {
-            documentMapper.updateStatusToProcessing(id);
+            documentMapper.updateStatusToProcessing(id, userId);
 
             Path filePath = Paths.get(document.getFilePath());
 
@@ -140,24 +144,31 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
                     document.getFileType()
             );
 
-            // 删除 PostgreSQL TEXT 不支持的空字符
             extractedText = extractedText.replace("\u0000", "");
 
             if (extractedText.isBlank()) {
                 throw new IllegalStateException("未能从文档中提取到有效文本");
             }
 
-            int rows = documentMapper.updateExtractedText(id, extractedText);
+            int rows = documentMapper.updateExtractedText(
+                    id,
+                    userId,
+                    extractedText
+            );
 
             if (rows != 1) {
                 throw new IllegalStateException("提取文本保存失败");
             }
 
-            return documentMapper.findById(id);
+            return documentMapper.findById(id, userId);
 
         } catch (Exception e) {
 
-            documentMapper.updateStatusToFailed(id, e.getMessage());
+            documentMapper.updateStatusToFailed(
+                    id,
+                    userId,
+                    e.getMessage()
+            );
 
             throw new IllegalStateException("文档解析失败：" + e.getMessage(), e);
         }
@@ -167,12 +178,12 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
      * 文档分块
      */
     @Override
-    public List<KnowledgeChunk> chunkDocument(Long id) {
+    public List<KnowledgeChunk> chunkDocument(Long id, Long userId) {
 
-        KnowledgeDocument document = documentMapper.findById(id);
+        KnowledgeDocument document = documentMapper.findById(id, userId);
 
         if (document == null) {
-            throw new IllegalArgumentException("文档不存在，ID：" + id);
+            throw new IllegalArgumentException("文档不存在或无权访问");
         }
 
         if (document.getStatus() != 2) {
@@ -191,10 +202,9 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
             throw new IllegalStateException("文档分块结果为空");
         }
 
-        // 删除该文档之前的旧分块
-        chunkMapper.deleteByDocumentId(id);
+        // 删除该用户该文档之前的旧分块
+        chunkMapper.deleteByDocumentId(id, userId);
 
-        // 保存新的分块
         List<KnowledgeChunk> chunks = new ArrayList<>();
 
         for (int i = 0; i < contents.size(); i++) {
@@ -205,7 +215,7 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
             chunk.setChunkIndex(i);
             chunk.setContent(contents.get(i));
 
-            int rows = chunkMapper.insert(chunk);
+            int rows = chunkMapper.insert(chunk, userId);
 
             if (rows != 1) {
                 throw new IllegalStateException(
@@ -223,37 +233,40 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
      * 一键处理文档：解析 -> 分块 -> 向量化
      */
     @Override
-    public KnowledgeDocument process(Long id) {
+    public KnowledgeDocument process(Long id, Long userId) {
 
-        KnowledgeDocument document = documentMapper.findById(id);
+        KnowledgeDocument document = documentMapper.findById(id, userId);
 
         if (document == null) {
-            throw new IllegalArgumentException("文档不存在，ID：" + id);
+            throw new IllegalArgumentException("文档不存在或无权访问");
         }
 
         try {
+            // 第一步：解析
+            parse(id, userId);
 
-            // 第一步：解析文档
-            parse(id);
+            // 第二步：分块
+            chunkDocument(id, userId);
 
-            // 第二步：文本分块
-            chunkDocument(id);
+            // 第三步：删除旧向量
+            vectorStoreService.deleteDocumentVectors(id, userId);
 
-            // 第三步：删除旧向量，避免重复数据
-            vectorStoreService.deleteDocumentVectors(id);
-
-            // 第四步：重新生成向量并保存
-            int count = vectorStoreService.embedDocument(id);
+            // 第四步：重新生成向量
+            int count = vectorStoreService.embedDocument(id, userId);
 
             if (count <= 0) {
                 throw new IllegalStateException("文档向量化结果为空");
             }
 
-            return documentMapper.findById(id);
+            return documentMapper.findById(id, userId);
 
         } catch (Exception e) {
 
-            documentMapper.updateStatusToFailed(id, e.getMessage());
+            documentMapper.updateStatusToFailed(
+                    id,
+                    userId,
+                    e.getMessage()
+            );
 
             throw new IllegalStateException(
                     "文档处理失败：" + e.getMessage(), e
@@ -266,19 +279,19 @@ public class KnowledgeDocumentServiceImpl implements KnowledgeDocumentService {
      */
     @Override
     @Transactional
-    public void delete(Long id) {
+    public void delete(Long id, Long userId) {
 
-        KnowledgeDocument document = documentMapper.findById(id);
+        KnowledgeDocument document = documentMapper.findById(id, userId);
 
         if (document == null) {
-            throw new IllegalArgumentException("文档不存在，ID：" + id);
+            throw new IllegalArgumentException("文档不存在或无权访问");
         }
 
-        // 删除向量数据
-        vectorStoreService.deleteDocumentVectors(id);
+        // 删除当前用户该文档的向量
+        vectorStoreService.deleteDocumentVectors(id, userId);
 
-        // 删除文档记录，文本块通过外键级联删除
-        int rows = documentMapper.deleteById(id);
+        // 删除文档记录，文本块由外键级联删除
+        int rows = documentMapper.deleteById(id, userId);
 
         if (rows != 1) {
             throw new IllegalStateException("文档数据库记录删除失败");

@@ -1,5 +1,12 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import {
+  ref,
+  computed,
+  onMounted,
+  onUnmounted,
+  watch
+} from 'vue'
+
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
@@ -9,11 +16,19 @@ import {
   deleteEmptyConversation
 } from './api/conversation'
 
+import {
+  getCurrentUser,
+  logout
+} from './api/auth'
+
 const route = useRoute()
 const router = useRouter()
 
 // 历史对话列表
 const conversations = ref([])
+
+// 当前登录用户
+const currentUser = ref(null)
 
 // AI 知识问答菜单是否展开
 const chatExpanded = ref(true)
@@ -22,7 +37,14 @@ const chatExpanded = ref(true)
 const mobileMenuOpen = ref(false)
 
 // 当前是否处于 AI 问答页面
-const isChatPage = computed(() => route.path === '/chat')
+const isChatPage = computed(() => {
+  return route.path === '/chat'
+})
+
+// 当前是否处于登录或注册页面
+const isAuthPage = computed(() => {
+  return route.path === '/login' || route.path === '/register'
+})
 
 // 当前选中的对话 ID
 const currentConversationId = computed(() => {
@@ -36,25 +58,69 @@ const closeMobileMenu = () => {
   mobileMenuOpen.value = false
 }
 
+// 获取当前用户信息
+const loadCurrentUser = async () => {
+  try {
+    currentUser.value = await getCurrentUser()
+    return true
+  } catch (error) {
+    console.error('获取用户信息失败：', error)
+    currentUser.value = null
+    return false
+  }
+}
+
+// 退出登录
+const handleLogout = () => {
+  logout()
+
+  currentUser.value = null
+  conversations.value = []
+
+  ElMessage.success('已退出登录')
+
+  router.replace('/login')
+}
+
 // 获取历史对话
 const loadConversationList = async () => {
   try {
     const response = await getConversationList()
 
+    // Token 无效或过期
+    if (response.status === 401) {
+      logout()
+
+      currentUser.value = null
+      conversations.value = []
+
+      await router.replace('/login')
+      return
+    }
+
     if (!response.ok) {
       throw new Error(`请求失败：${response.status}`)
     }
 
-    conversations.value = await response.json()
+    const data = await response.json()
+
+    // 正常没有历史对话时，后端应返回空数组
+    conversations.value = Array.isArray(data) ? data : []
 
   } catch (error) {
     console.error('获取历史对话失败：', error)
+
+    conversations.value = []
+
+    ElMessage.error('加载聊天记录失败：' + error.message)
   }
 }
 
 // 收到消息更新通知后刷新历史对话列表
 const handleConversationUpdated = () => {
-  loadConversationList()
+  if (!isAuthPage.value) {
+    loadConversationList()
+  }
 }
 
 // 清理当前空对话
@@ -153,10 +219,42 @@ const handleDocumentsClick = async () => {
   closeMobileMenu()
 }
 
-// 页面初始化
-onMounted(async () => {
-  await loadConversationList()
+// 监听路由变化
+watch(
+  () => route.path,
+  async (path) => {
 
+    // 登录和注册页面不加载用户信息及聊天记录
+    if (path === '/login' || path === '/register') {
+      currentUser.value = null
+      conversations.value = []
+      mobileMenuOpen.value = false
+      return
+    }
+
+    // 先验证当前登录用户
+    const authenticated = await loadCurrentUser()
+
+    // 身份验证失败，不再请求历史对话
+    if (!authenticated) {
+      logout()
+
+      conversations.value = []
+
+      await router.replace('/login')
+      return
+    }
+
+    // 身份验证成功，再加载当前用户的历史对话
+    await loadConversationList()
+  },
+  {
+    immediate: true
+  }
+)
+
+// 页面初始化
+onMounted(() => {
   window.addEventListener(
     'conversation-updated',
     handleConversationUpdated
@@ -173,7 +271,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="kf-layout">
+  <!-- 登录和注册页面：独立布局 -->
+  <router-view v-if="isAuthPage" />
+
+  <!-- 主应用布局 -->
+  <div v-else class="kf-layout">
 
     <!-- 移动端顶部导航 -->
     <header class="mobile-header">
@@ -296,9 +398,45 @@ onUnmounted(() => {
 
       </nav>
 
-      <!-- 底部 -->
+      <!-- 用户信息和底部 -->
       <div class="kf-sidebar-footer">
-        KnowledgeFlow AI v1.0
+
+        <!-- 当前用户 -->
+        <div
+          class="user-info"
+          v-if="currentUser"
+        >
+          <div class="user-avatar">
+            {{
+              (currentUser.nickname || currentUser.username)
+                .charAt(0)
+                .toUpperCase()
+            }}
+          </div>
+
+          <div class="user-details">
+            <div class="user-nickname">
+              {{ currentUser.nickname || currentUser.username }}
+            </div>
+
+            <div class="user-username">
+              @{{ currentUser.username }}
+            </div>
+          </div>
+
+          <el-button
+            class="logout-button"
+            text
+            @click="handleLogout"
+          >
+            退出
+          </el-button>
+        </div>
+
+        <div class="version-info">
+          KnowledgeFlow AI v1.0
+        </div>
+
       </div>
 
     </aside>
@@ -501,12 +639,66 @@ button {
   font-size: 12px;
 }
 
-/* 底部 */
+/* 用户信息和底部 */
 .kf-sidebar-footer {
   margin-top: auto;
+  padding: 8px;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 4px;
+  border-top: 1px solid #3a3e48;
+  margin-bottom: 8px;
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #409eff;
+  color: white;
+  font-weight: bold;
+}
+
+.user-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.user-nickname {
+  color: #ffffff;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.user-username {
+  color: #9298a5;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.logout-button {
+  color: #c4c8d0 !important;
+  font-size: 12px;
+  padding: 5px !important;
+}
+
+.logout-button:hover {
+  color: #f56c6c !important;
+}
+
+.version-info {
   color: #858b99;
   font-size: 12px;
-  padding: 8px;
 }
 
 /* 右侧内容 */

@@ -26,8 +26,11 @@ public class ChatConversationServiceImpl implements ChatConversationService {
      * 创建新对话
      */
     @Override
-    public ChatConversation createConversation(String title) {
+    public ChatConversation createConversation(String title, Long userId) {
+
         ChatConversation conversation = new ChatConversation();
+
+        conversation.setUserId(userId);
 
         if (title == null || title.isBlank()) {
             conversation.setTitle("新建对话");
@@ -37,39 +40,50 @@ public class ChatConversationServiceImpl implements ChatConversationService {
 
         conversationMapper.insert(conversation);
 
-        return conversationMapper.findById(conversation.getId());
+        return conversationMapper.findById(
+                conversation.getId(),
+                userId
+        );
     }
 
     /**
-     * 删除空对话
+     * 删除当前用户的空对话
      */
     @Override
-    public boolean deleteEmptyConversation(Long conversationId) {
+    public boolean deleteEmptyConversation(Long conversationId, Long userId) {
 
-        // 检查对话是否存在
-        getConversation(conversationId);
+        // 先验证对话是否属于当前用户
+        getConversation(conversationId, userId);
 
         // 数据库只允许删除没有聊天消息的对话
-        int rows = conversationMapper.deleteIfEmpty(conversationId);
+        int rows = conversationMapper.deleteIfEmpty(
+                conversationId,
+                userId
+        );
 
         return rows > 0;
     }
 
     /**
-     * 查询全部对话
+     * 查询当前用户的全部对话
      */
     @Override
-    public List<ChatConversation> getAllConversations() {
-        return conversationMapper.findAll();
+    public List<ChatConversation> getAllConversations(Long userId) {
+        return conversationMapper.findAll(userId);
     }
 
     /**
-     * 查询指定对话
+     * 查询当前用户指定对话
      */
     @Override
-    public ChatConversation getConversation(Long conversationId) {
-        ChatConversation conversation =
-                conversationMapper.findById(conversationId);
+    public ChatConversation getConversation(
+            Long conversationId,
+            Long userId) {
+
+        ChatConversation conversation = conversationMapper.findById(
+                conversationId,
+                userId
+        );
 
         if (conversation == null) {
             throw new IllegalArgumentException("对话不存在");
@@ -79,13 +93,19 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     }
 
     /**
-     * 查询指定对话的聊天记录
+     * 查询当前用户指定对话的聊天记录
      */
     @Override
-    public List<ChatMessage> getMessages(Long conversationId) {
-        getConversation(conversationId);
+    public List<ChatMessage> getMessages(
+            Long conversationId,
+            Long userId) {
 
-        return messageMapper.findByConversationId(conversationId);
+        getConversation(conversationId, userId);
+
+        return messageMapper.findByConversationId(
+                conversationId,
+                userId
+        );
     }
 
     /**
@@ -94,10 +114,12 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     @Override
     public ChatMessage saveMessage(
             Long conversationId,
+            Long userId,
             String role,
             String content) {
 
-        getConversation(conversationId);
+        // 必须先验证对话归属
+        getConversation(conversationId, userId);
 
         if (!"user".equals(role) && !"assistant".equals(role)) {
             throw new IllegalArgumentException("不支持的消息角色");
@@ -112,7 +134,7 @@ public class ChatConversationServiceImpl implements ChatConversationService {
         message.setRole(role);
         message.setContent(content);
 
-        // 1. 先保存消息
+        // 1. 保存消息
         messageMapper.insert(message);
 
         // 2. 用户第一条消息作为对话标题
@@ -131,6 +153,7 @@ public class ChatConversationServiceImpl implements ChatConversationService {
         // 3. 更新对话标题和最后活跃时间
         conversationMapper.updateAfterMessage(
                 conversationId,
+                userId,
                 title
         );
 

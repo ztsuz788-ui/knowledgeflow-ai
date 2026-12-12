@@ -8,13 +8,13 @@ import java.util.List;
 
 public interface KnowledgeDocumentService {
 
-    KnowledgeDocument upload(MultipartFile file);
+    KnowledgeDocument upload(MultipartFile file, Long userId);
 
-    KnowledgeDocument parse(Long id);
+    KnowledgeDocument parse(Long id, Long userId);
 
-    List<KnowledgeChunk> chunkDocument(Long id);
+    List<KnowledgeChunk> chunkDocument(Long id, Long userId);
 
-    KnowledgeDocument process(Long id);
+    KnowledgeDocument process(Long id, Long userId);
 
-    void delete(Long id);
+    void delete(Long id, Long userId);
 }

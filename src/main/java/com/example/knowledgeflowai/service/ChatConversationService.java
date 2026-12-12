@@ -10,34 +10,35 @@ public interface ChatConversationService {
     /**
      * 创建新对话
      */
-    ChatConversation createConversation(String title);
+    ChatConversation createConversation(String title, Long userId);
 
     /**
-     * 查询全部对话
+     * 查询当前用户的全部对话
      */
-    List<ChatConversation> getAllConversations();
+    List<ChatConversation> getAllConversations(Long userId);
 
     /**
-     * 查询指定对话
+     * 查询当前用户指定对话
      */
-    ChatConversation getConversation(Long conversationId);
+    ChatConversation getConversation(Long conversationId, Long userId);
 
     /**
-     * 查询指定对话的聊天记录
+     * 查询当前用户指定对话的聊天记录
      */
-    List<ChatMessage> getMessages(Long conversationId);
+    List<ChatMessage> getMessages(Long conversationId, Long userId);
 
     /**
      * 保存一条聊天消息
      */
     ChatMessage saveMessage(
             Long conversationId,
+            Long userId,
             String role,
             String content
     );
 
     /**
-     * 删除空对话
+     * 删除当前用户的空对话
      */
-    boolean deleteEmptyConversation(Long conversationId);
+    boolean deleteEmptyConversation(Long conversationId, Long userId);
 }

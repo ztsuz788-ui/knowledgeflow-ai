@@ -1,5 +1,6 @@
 package com.example.knowledgeflowai.controller;
 
+import com.example.knowledgeflowai.security.CurrentUser;
 import com.example.knowledgeflowai.service.ChatConversationService;
 import com.example.knowledgeflowai.service.rag.RagContext;
 import com.example.knowledgeflowai.service.rag.RagService;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+
 
 @RestController
 @RequestMapping("/api/ai")
@@ -43,9 +45,11 @@ public class AiTestController {
     public String chat(
             @RequestParam(defaultValue = "你好，请介绍一下自己") String message) {
 
-        log.info("收到 RAG 聊天请求：{}", message);
+        Long userId = CurrentUser.getId();
 
-        return ragService.ask(message);
+        log.info("收到 RAG 聊天请求，userId={}", userId);
+
+        return ragService.ask(message, userId);
     }
 
     /**
@@ -59,19 +63,25 @@ public class AiTestController {
             @RequestParam Long conversationId,
             @RequestParam(defaultValue = "你好，请介绍一下自己") String message) {
 
+        // 在 HTTP 请求线程中获取用户 ID。
+        // 后续异步流式回调统一使用这个 ID。
+        Long userId = CurrentUser.getId();
+
         log.info(
-                "收到 RAG + Agent 流式聊天请求，conversationId={}，message={}",
+                "收到 RAG + Agent 流式聊天请求，userId={}，conversationId={}，message={}",
+                userId,
                 conversationId,
                 message
         );
 
-        // 1. 读取历史记录并构建 RAG Prompt
+        // 1. 读取当前用户的历史记录并构建 RAG Prompt
         RagContext context =
-                ragService.prepareWithHistory(conversationId, message);
+                ragService.prepareWithHistory(conversationId, message, userId);
 
         // 2. 保存本轮用户问题
         conversationService.saveMessage(
                 conversationId,
+                userId,
                 "user",
                 message
         );
@@ -100,7 +110,7 @@ public class AiTestController {
         StringBuilder fullAnswer = new StringBuilder();
 
         Flux<ServerSentEvent<String>> answerFlux =
-                ragService.streamWithTools(context.prompt())
+                ragService.streamWithTools(context.prompt(), userId)
                         .doOnNext(fullAnswer::append)
                         .map(content ->
                                 ServerSentEvent.<String>builder(content).build()
@@ -114,14 +124,18 @@ public class AiTestController {
 
                             if (!answer.isBlank()) {
 
+                                // 使用请求开始时捕获的 userId，
+                                // 不依赖异步线程中的 SecurityContext。
                                 conversationService.saveMessage(
                                         conversationId,
+                                        userId,
                                         "assistant",
                                         answer
                                 );
 
                                 log.info(
-                                        "AI 回答已保存，conversationId={}",
+                                        "AI 回答已保存，userId={}，conversationId={}",
+                                        userId,
                                         conversationId
                                 );
                             }

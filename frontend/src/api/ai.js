@@ -1,6 +1,8 @@
+import { request } from './request'
+
 // 普通 AI 对话
 export function chat(message) {
-  return fetch(
+  return request(
     `/api/ai/chat?message=${encodeURIComponent(message)}`
   )
 }
@@ -12,5 +14,5 @@ export function chatStream(conversationId, message) {
     message
   })
 
-  return fetch(`/api/ai/chat/stream?${params.toString()}`)
+  return request(`/api/ai/chat/stream?${params.toString()}`)
 }
